@@ -219,6 +219,28 @@ These ran on this branch merged with origin/main at 20a8d21, on the dev VM, as p
 - **M2's history:** the last recorded pass, `tests/e2e/results/m2-latest.md`, is from 2026-10-06. The fix is WP15's.
 - **Not rerun after the final merge.** The lanes were not rerun after the final merge of origin/main (dbf8cc3), because the VM went to WP15. The merge adds no code in the lanes' paths beyond what main already carries.
 
+## 10. The 6 h soak on main after #52 (`tests/e2e/results/chaos-6h-main.md`)
+
+- **Code:** origin/main at `f12c6d5`, with #48 (the corrected harness), #49 (the fence wait), #50 (`Restart=`) and #52 (the recall-resume fix).
+- **On the dev VM:** main's daemon, built in the VM by `dev/scripts/install-edge.sh`; main's FSAL, from the artifact built at 0810ac4 (no FSAL change since); main's service, through `dev/scripts/install-service.sh`. Storage was moved off the VM's disk by `tests/chaos/storage.sh on`.
+- **Command:** `sudo tests/chaos/soak.sh --seed 597205368 --big 14 --label 6h-main`, with the defaults otherwise: 6 h 15 min, every fault 12 times, the per-protocol minimums. `--big 14` makes 14 files of 96 MiB for `restart_mid_fill`. The 12 restarts used 8 of them, some more than once: faults 4 and 92 both restarted a fill of `b014.bin`.
+- **Ran:** from about 19:50 PST on 2026-11-04 to 02:05 PST on 2026-11-05.
+- **Result: red on 4 recalls only.** 0 zeros, 0 wrong bytes, 0 ENOENT, 0 lost commits and no recovery violations, in 25,423 good reads and 1,781 good writes. Of 612 recalls, 608 ended `available`. The other four (21, 271, 437 and 702) failed for good with `No space left on device`, during a `fill_disk` fault that left 1 MiB free. #62 makes ENOSPC and EDQUOT an interruption that is resumed.
+
+## 11. The 6 h soak on main at 1088f01, with #62 (`tests/e2e/results/chaos-6h-main-1088f01.md`)
+
+- **Code:** origin/main at `1088f01`. Over section 10 it adds #54 (no partial versions), #55 (the recall timeout), #59 (small sizing) and #62 (ENOSPC during a fill resumes).
+- **On the dev VM:**
+  - **Daemon:** main's, built in the VM by `dev/scripts/install-edge.sh`.
+  - **FSAL:** main's, rebuilt because #54 changed `fsal/`. `build-artifacts.sh` could not run as written: Docker Desktop would not bind-mount anything under `/Volumes/Main External`. So the script's own `make` line ran in the same image (`omnifile-ganesha:main`), on an identical copy of `fsal/` in a scratch directory. The module's sha256 begins `ee0bde61`, and `dev/.artifacts/BUILD-INFO` recorded the build.
+  - **Service:** main's, through `dev/scripts/install-service.sh`, which applied migrations 0039–0041.
+  - **Storage:** `tests/chaos/storage.sh on`, with new loop images.
+- **Command:** `sudo tests/chaos/soak.sh --seed 3821031176 --big 14 --label 6h-main-1088f01`, with the defaults otherwise. The 12 restarts again used 8 of the 14 big files.
+- **Ran:** from about 03:18 to 09:34 PST on 2026-11-05.
+- **Result: green.** 0 violations of any kind, every fault injected 12 times, load above every minimum. 24,614 good reads and 1,789 good writes; all 683 recalls ended `available`, with the same 12 `fill_disk` faults that failed four recalls in section 10. The report lists every read and write error under a fault, none under no fault. A write error is listed under the fault active when it happened. A read error is listed under the fault active when its read began (`read_one` in `tests/chaos/soak.py`), so a read that failed just after its fault ended still counts under that fault. The errors were under `fill_disk` (EIO and ENOSPC, `NT_STATUS_DISK_FULL`), `kill_smbd` (`NT_STATUS_CONNECTION_REFUSED`) and `restart_mid_fill` (one v4.1 EIO, two SMB refusals, one `NT_STATUS_IO_DEVICE_ERROR`).
+- **Not recorded until 2026-12-09.** Both result files stayed uncommitted in this work package's worktree until then. The raw events and logs, in the worktree's git-ignored `dev/.artifacts/wp3/`, were not kept.
+- **What came later isn't covered.** Main has changed since, among others with #96 (a recall ends `superseded` when its file is replaced or deleted). The long soak has not run on main since those.
+
 ## Tools installed
 
 None. Everything used was already on the Mac and the dev VM: shellcheck, docker, limactl, nfs-common, rpcbind, nftables and strace in the VM.
